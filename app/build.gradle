@@ -1,0 +1,6 @@
+plugins { id 'com.android.application' }
+android {
+  namespace 'nl.minigames'
+  compileSdk 34
+  defaultConfig { applicationId 'nl.minigames'; minSdk 24; targetSdk 34; versionCode 4; versionName '0.4' }
+}

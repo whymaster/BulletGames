@@ -1,0 +1,88 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;padding:12px;font-family:sans-serif;background:#16324a;color:#fff;text-align:center}
+button{font-size:16px;padding:10px 14px;margin:4px;border:0;border-radius:8px;background:#fff;color:#16324a}
+#home{display:grid;grid-template-columns:1fr 1fr;gap:12px}#home button{margin:0}#home svg{width:80%;display:block;margin:auto}
+#home button:disabled{opacity:.45}
+#board{display:grid;width:min(96vw,75vh);aspect-ratio:1;margin:8px auto}
+.c{display:flex;align-items:center;justify-content:center;background:#eee;color:#16324a;position:relative;min-width:0;min-height:0}
+.d{background:#999}.sel{box-shadow:inset 0 0 0 4px #000}.hint:after{content:'';position:absolute;width:24%;height:24%;border-radius:50%;background:#009E73;border:2px solid #000}
+.pc{width:82%;height:82%;display:flex;align-items:center;justify-content:center;border:2px solid #000;box-sizing:border-box;font-size:min(8vw,6vh)}
+.p0{background:#E69F00;color:#000;border-radius:50%}.p1{background:#0072B2;color:#fff;border-radius:20%}
+canvas{background:#000;touch-action:none;max-width:100%;max-height:75vh}
+</style>
+<h2 id="title">BulletGame</h2>
+<div id="lan"><button onclick="hostLan()">Host LAN game</button><input id="ip" placeholder="Host IP" size="12" inputmode="decimal"><button onclick="joinLan()">Join</button><button onclick="endLan()">Disconnect</button><p id="net"></p></div>
+<div id="home"></div>
+<div id="play" hidden><button onclick="back()">Menu</button><button id="mode" onclick="toggle()"></button><button onclick="restart()">New game</button><p id="msg"></p><button id="ready" hidden onclick="S=flags.ready(S);turn()">Ready</button><div id="board"></div><div id="okey"></div><canvas id="cv" width="320" height="480"></canvas></div>
+<script src="games.js"></script>
+<script src="okey.js"></script>
+<script src="flags.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let role=null,linked=false,key,G,S,cpu=true,taps=[],legal=[],pong,raf;
+const logo=x=>`<svg viewBox="0 0 60 60">${x}</svg>`;
+const O='#E69F00',B='#0072B2';
+const LOGOS={
+ dammen:['Dammen',logo(`<circle cx="23" cy="36" r="17" fill="${O}"/><rect x="24" y="8" width="30" height="30" rx="15" fill="${B}"/>`)],
+ schaken:['Schaken',logo(`<text x="30" y="49" font-size="52" text-anchor="middle" fill="${B}">♞\uFE0E</text>`)],
+ dokuz:['Dokuz Taş',logo(`<path d="M6 6H54V54H6ZM18 18H42V42H18ZM30 6V18M30 42V54M6 30H18M42 30H54" fill="none" stroke="${B}" stroke-width="3"/><circle cx="6" cy="6" r="6" fill="${O}"/>`)],
+ pong:['Paddle Ball',logo(`<path d="M15 8H45M15 52H45" stroke="${B}" stroke-width="7"/><circle cx="34" cy="28" r="6" fill="${O}"/>`)],
+ trade:['Property trading (later)',logo(`<path d="M10 30L30 12L50 30V52H10Z" fill="${O}"/>`)],
+ flags:['Flag Battle',logo(`<path d="M18 54V8L48 18L18 30" fill="${B}" stroke="${B}" stroke-width="3"/>`)],
+ okey:['Okey',logo(`<rect x="15" y="6" width="30" height="48" rx="5" fill="#ddd"/><text x="30" y="38" font-size="24" text-anchor="middle" fill="${B}">7</text>`)]};
+for(const[k,[n,svg]]of Object.entries(LOGOS)){const e=document.createElement('button');e.innerHTML=svg+n;e.disabled=!GAMES[k]&&k!='pong';e.onclick=()=>open_(k);$('home').append(e)}
+const load=k=>{try{return JSON.parse(localStorage[k])}catch{return null}};
+const save=()=>{if(key&&!(linked&&role==1))localStorage[key]=JSON.stringify(key=='pong'?pong:S)};
+function open_(k,remote){if(linked&&!remote&&(role==1||k=='pong')){$('net').textContent=role==1?'The host chooses the game.':'Paddle Ball has no LAN play yet.';return}
+ $('lan').hidden=true;key=k;G=GAMES[k];$('home').hidden=true;$('play').hidden=false;$('title').textContent=LOGOS[k][0];
+ $('board').style.display=G&&!G.custom?'grid':'none';$('okey').hidden=!(G&&G.custom);shown=-1;sel=-1;$('ready').hidden=true;$('cv').hidden=!!G;cpu=localStorage.cpu!='0';label();$('mode').hidden=linked;
+ if(G){if(!remote){S=load(k)||G.init();turn()}}else{pong=load(k)||fresh();$('msg').textContent='Drag to move. First to 7.';loop()}}
+function back(){if(!key)return false;save();cancelAnimationFrame(raf);key=null;$('home').hidden=false;$('play').hidden=true;$('title').textContent='BulletGame';$('lan').hidden=false;return true}
+const label=()=>$('mode').textContent=cpu?'Against CPU':'2 players';
+function toggle(){cpu=!cpu;localStorage.cpu=cpu?'1':'0';label();if(G)turn()}
+function restart(){if(!confirm('Discard the current game?'))return;if(G){S=G.init();turn()}else pong=fresh();save()}
+function turn(remote){if(linked&&!remote)Lan.send(JSON.stringify({g:key,s:S}));if(G.custom){save();return okeyTurn()}taps=[];legal=G.moves(S);save();draw();
+ $('msg').textContent=!legal.length?(G.check&&!G.check(S)?'Draw by stalemate':(S.t?'Orange':'Blue')+' wins'):(S.t?'Blue (squares)':'Orange (circles)')+' to move'+(G.check&&G.check(S)?', check':'')+(S.hand?` · in hand ${S.hand}`:'')+(S.last?'. '+S.last:'');
+ if(S.setup!=null)$('msg').textContent=(S.t?'Blue':'Orange')+': tap two pieces to swap them, then Ready';
+ if(cpu&&!linked&&S.t==1&&legal.length){const s=S,k=key;setTimeout(()=>{if(S===s&&key==k&&cpu&&!linked){S=G.cpu?G.cpu(S):best(S);turn()}},300)}}
+function search(s,d,a,b){const m=G.moves(s);if(!m.length)return G.check&&!G.check(s)?0:(s.t?1:-1)*(1e6+d);
+ if(!d)return G.score(s);
+ for(const x of m){const v=search(x.s,d-1,a,b);if(s.t)b=Math.min(b,v);else a=Math.max(a,v);if(a>=b)break}
+ return s.t?b:a}
+function best(s){let low=Infinity,pick=[];for(const m of G.moves(s)){const v=search(m.s,G.depth-1,-Infinity,low+1);if(v<low){low=v;pick=[m]}else if(v==low)pick.push(m)}return pick[Math.random()*pick.length|0].s}
+const matches=t=>legal.filter(m=>t.every((x,i)=>m.p[i]===x));
+function draw(){const el=$('board'),n=G.n;el.style.gridTemplate=`repeat(${n},1fr)/repeat(${n},1fr)`;el.innerHTML='';
+ const next=S.setup!=null?[]:matches(taps).map(m=>m.p[taps.length]);
+ const war=G==flags,view=linked?role:cpu?0:S.t;$('ready').hidden=!(war&&S.setup!=null&&S.t==view);
+ if(war&&!linked&&!cpu&&legal.length&&shown!==S.t){$('ready').hidden=true;el.style.gridTemplate='1fr/1fr';el.style.background='';const p=document.createElement('button');p.textContent=`Pass to ${S.t?'blue':'orange'}. Tap to show pieces`;p.onclick=()=>{shown=S.t;draw()};el.append(p);return}
+ // preview the piece on its new point while choosing which stone to remove
+ let b=S.b;if(G==dokuz){const to=S.hand[S.t]?0:1;if(taps.length>to){b=b.slice();if(to)b[taps[0]]=0;b[taps[to]]=side(S.t)}}
+ b.forEach((v,i)=>{const c=document.createElement('div');c.className='c'+(G!=dokuz&&!war&&((i/n|0)+i%n)%2?' d':'')+(taps.includes(i)?' sel':'')+(next.includes(i)?' hint':'');
+  if(war&&LAKES.includes(i))c.style.background='#56B4E9';
+  if(G==dokuz){if(!PT.includes(i))c.style.visibility='hidden';else c.style.borderRadius='50%'}
+  if(v){const p=document.createElement('div');p.className='pc p'+(v<0?1:0);p.style.fontSize=war?'min(4vw,3vh)':'';p.textContent=war?(sg(v)==side(view)||S.seen[i]||!legal.length?NAME(Math.abs(v)):''):G==schaken?['♟','♞','♝','♜','♛','♚'][Math.abs(v)-1]+'\uFE0E':G==dammen&&Math.abs(v)==2?'★':'';c.append(p)}
+  c.onclick=()=>tap(i);el.append(c)});
+ if(G==dokuz){const xy=i=>`${i%7*10+5} ${(i/7|0)*10+5}`;el.style.background=`url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 70 70'><path d='${MILLS.map(m=>'M'+xy(m[0])+'L'+xy(m[2])).join('')}' stroke='white'/></svg>`)}")`}else el.style.background=''}
+function tap(i){if(linked?S.t!=role:cpu&&S.t==1)return;let t=[...taps,i],m=matches(t);if(!m.length){t=[i];m=matches(t)}
+ if(!m.length)t=[];else{const full=m.find(x=>x.p.length==t.length);if(full){S=full.s;return turn()}}taps=t;draw()}
+function hostLan(){endLan();role=0;Lan.host();$('net').textContent='Waiting. Your IP: '+Lan.ip()}
+function joinLan(){const ip=$('ip').value.trim();if(!ip)return;endLan();role=1;Lan.join(ip);$('net').textContent='Connecting…'}
+function endLan(){Lan.stop();linked=false;role=null;$('net').textContent=''}
+function onLink(on){linked=on;$('net').textContent=on?(role?'Connected. You are blue. Waiting for the host to choose.':'Connected. You are orange. Choose a game.'):'No connection.';
+ if(!on){role=null;if(key)back()}else if(key=='pong')back()}
+function onNet(line){const m=JSON.parse(line);if(!GAMES[m.g])return;if(key!=m.g){if(key)back();open_(m.g,true)}S=m.s;$('mode').hidden=true;if(G.custom){S.t==role*2&&(sel=-1);save();return okeyTurn()}turn(true)}
+const fresh=()=>({x:160,y:240,vx:2,vy:3,a:160,b:160,s:[0,0]});
+function loop(){const p=pong,c=$('cv').getContext('2d');
+ if(Math.max(...p.s)<7){p.x+=p.vx;p.y+=p.vy;if(p.x<6||p.x>314)p.vx=(p.x<6?1:-1)*Math.abs(p.vx);
+  if(cpu)p.b+=Math.max(-2.6,Math.min(2.6,p.x-p.b));
+  for(const[px,y,dir]of[[p.a,455,-1],[p.b,25,1]])if(p.vy*dir<0&&Math.abs(p.y-y)<8&&Math.abs(p.x-px)<38){p.vy=dir*Math.min(7,Math.abs(p.vy)+.25);p.vx=(p.x-px)/9}
+  if(p.y<0||p.y>480){p.s[p.y<0?0:1]++;Object.assign(p,{x:160,y:240,vx:2,vy:p.y<0?-3:3})}}
+ c.clearRect(0,0,320,480);c.fillStyle=O;c.fillRect(p.a-32,450,64,10);c.fillStyle=B;c.fillRect(p.b-32,20,64,10);
+ c.fillStyle='#fff';c.fillRect(p.x-6,p.y-6,12,12);c.font='24px sans-serif';c.fillText(p.s[1],10,225);c.fillText(p.s[0],10,270);
+ raf=requestAnimationFrame(loop)}
+// each finger controls the paddle on its half
+const drag=e=>{const r=$('cv').getBoundingClientRect();for(const t of e.touches){const x=(t.clientX-r.left)*320/r.width;if(t.clientY>r.top+r.height/2)pong.a=x;else if(!cpu)pong.b=x}e.preventDefault()};
+$('cv').ontouchstart=$('cv').ontouchmove=drag;
+document.addEventListener('visibilitychange',save);
+</script>
