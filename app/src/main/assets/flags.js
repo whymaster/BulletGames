@@ -1,7 +1,8 @@
 // Ranks: 1 spy, 2 scout, 3 miner, 4..10, 11 mine, 12 flag. Positive orange, negative blue.
 const LAKES=[42,43,52,53,46,47,56,57];
 const ARMY=[12,1,...'11 11 11 11 11 11 2 2 2 2 2 2 2 2 3 3 3 3 3 4 4 4 4 5 5 5 5 6 6 6 6 7 7 7 8 8 9 10'.split(' ').map(Number)];
-const NAME=r=>r==12?'⚑':r==11?'✹':r==1?'S':r;
+const NAME=r=>r==12?'⚑':r==11?'✹':r==1?'S':11-r;
+const ICON={11:'<svg viewBox="0 0 20 20"><circle cx="9" cy="12" r="7"/><path d="M12 6l3-4 3 2" fill="none" stroke="currentColor" stroke-width="2"/></svg>',12:'<svg viewBox="0 0 20 20"><path d="M4 19V2l13 4-11 4v9z"/></svg>'};
 const mix=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 const army=()=>{const rest=mix(ARMY.slice(1));rest.splice(30+(Math.random()*10|0),0,12);return rest}; // flag on the back row
 const fight=(a,d)=>d==12?1:d==11?(a==3?1:-1):a==1&&d==10?1:Math.sign(a-d); // 1 attacker wins, -1 loses, 0 both fall
